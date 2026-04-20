@@ -1,0 +1,124 @@
+// Prisma v34 Test-Automation Pipeline
+// Runs the 46-scenario acceptance harness on every push to feature/test-automation
+// and nightly on main.  Parallelised by pytest-xdist; results published as
+// JUnit + HTML + Allure.
+
+pipeline {
+    agent { label 'python3-aap' }
+
+    options {
+        timestamps()
+        timeout(time: 90, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '30'))
+        ansiColor('xterm')
+        // Prisma policies are shared state — only one build touches them at a
+        // time.  Combined with the in-process filelock, this prevents both
+        // accidental self-collision and collision with the exemption tool.
+        disableConcurrentBuilds()
+    }
+
+    parameters {
+        string(
+            name: 'PRISMA_API_VERSION',
+            defaultValue: 'v34.03',
+            description: 'API path segment.  Rotate on airgap refresh.',
+        )
+        string(
+            name: 'PYTEST_MARKERS',
+            defaultValue: 'not deferred',
+            description: 'pytest -m expression.  Use "smoke" for fast checks.',
+        )
+        string(
+            name: 'XDIST_WORKERS',
+            defaultValue: 'auto',
+            description: 'Passed as pytest -n VALUE.',
+        )
+    }
+
+    environment {
+        PRISMA_URL        = credentials('prisma-cloud-url')
+        VAULT_URL         = credentials('vault-url')
+        VAULT_ROLE_ID     = credentials('vault-role-id')
+        VAULT_SECRET_ID   = credentials('vault-secret-id')
+        VAULT_SECRET_PATH = 'secret/prisma-cloud/test-automation-sa'
+
+        // JIRA placeholders — real values live in Jenkins global creds.  When
+        // unset, the harness auto-skips JIRA-dependent assertions.
+        JIRA_URL                  = credentials('jira-url')
+        JIRA_USER                 = credentials('jira-user')
+        JIRA_TOKEN                = credentials('jira-token')
+        JIRA_PROJECT_KEY_SECURITY = credentials('jira-project-key-security')
+        JIRA_PROJECT_KEY_DEV      = credentials('jira-project-key-dev')
+
+        // Venafi + CyberArk
+        VENAFI_URL            = credentials('venafi-url')
+        VENAFI_APPROLE_ID     = credentials('venafi-approle-id')
+        VENAFI_APPROLE_SECRET = credentials('venafi-approle-secret')
+        CYBERARK_URL          = credentials('cyberark-url')
+        CYBERARK_APP_ID       = credentials('cyberark-app-id')
+
+        TEST_RUN_ID = "${env.JOB_NAME.replaceAll('/', '_')}-${env.BUILD_NUMBER}"
+        PYTHONUNBUFFERED = '1'
+    }
+
+    stages {
+        stage('Checkout')        { steps { checkout scm } }
+
+        stage('Install (airgap)') {
+            steps {
+                sh '''
+                    python3 -m venv .venv
+                    . .venv/bin/activate
+                    pip install --no-index --find-links=${WORKSPACE}/../_pypi_cache -e '.[dev]'
+                '''
+            }
+        }
+
+        stage('Lint & Typecheck') {
+            parallel {
+                stage('ruff')  { steps { sh '. .venv/bin/activate && ruff check .' } }
+                stage('mypy')  { steps { sh '. .venv/bin/activate && mypy prisma_client' } }
+                stage('unit')  { steps { sh '. .venv/bin/activate && pytest tests/unit -n auto --no-cov' } }
+            }
+        }
+
+        stage('Pre-flight') {
+            steps {
+                sh '. .venv/bin/activate && pytest -m smoke --timeout=60'
+            }
+        }
+
+        stage('Scenario clusters') {
+            parallel {
+                stage('CI scanning')            { steps { sh '. .venv/bin/activate && pytest features/ci_scanning.feature -n ${XDIST_WORKERS}' } }
+                stage('Registry scanning')      { steps { sh '. .venv/bin/activate && pytest features/registry_scanning.feature -n ${XDIST_WORKERS}' } }
+                stage('Runtime defense')        { steps { sh '. .venv/bin/activate && pytest features/runtime_defense.feature -n ${XDIST_WORKERS}' } }
+                stage('Policy & collections')   { steps { sh '. .venv/bin/activate && pytest features/policy_collections.feature -n 1' } }
+                stage('Alerting & JIRA')        { steps { sh '. .venv/bin/activate && pytest features/alerting_jira.feature -n ${XDIST_WORKERS}' } }
+                stage('Scan-sign-release')      { steps { sh '. .venv/bin/activate && pytest features/scan_sign_release.feature -n ${XDIST_WORKERS}' } }
+                stage('Auth + CyberArk PSM')    { steps { sh '. .venv/bin/activate && pytest features/auth.feature -n 1' } }
+                stage('Export formats')         { steps { sh '. .venv/bin/activate && pytest features/export_formats.feature -n ${XDIST_WORKERS}' } }
+            }
+        }
+    }
+
+    post {
+        always {
+            junit allowEmptyResults: true, testResults: 'reports/junit.xml'
+            publishHTML target: [
+                reportDir: 'reports',
+                reportFiles: 'pytest.html',
+                reportName: 'pytest HTML',
+                allowMissing: true, keepAll: true, alwaysLinkToLastBuild: true,
+            ]
+            archiveArtifacts allowEmptyArchive: true, artifacts: 'evidence/**,reports/**,allure-results/**'
+        }
+        failure {
+            mail(
+                to:      'security-automation@example.com',
+                subject: "[FAILED] Prisma test harness — Build #${env.BUILD_NUMBER}",
+                body:    "See ${env.BUILD_URL}"
+            )
+        }
+    }
+}

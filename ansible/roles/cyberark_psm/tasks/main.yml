@@ -1,0 +1,32 @@
+---
+# Scenario 46 harness.  Verifies that:
+#   1. Direct SSH from a non-PSM origin to a privileged VM is refused.
+#   2. SSH brokered through PSM requires MFA and produces a recording.
+- name: Attempt direct SSH to privileged host (must fail)
+  ansible.builtin.command:
+    cmd: "ssh -o BatchMode=yes -o ConnectTimeout=5 {{ privileged_host }} whoami"
+  register: direct_ssh
+  changed_when: false
+  failed_when: false
+
+- name: Assert direct SSH was refused
+  ansible.builtin.assert:
+    that:
+      - direct_ssh.rc \!= 0
+    fail_msg: "Privileged host accepted direct SSH — PSM bypass hole"
+
+- name: Query CyberArk Recordings API for the most recent PSM session
+  ansible.builtin.uri:
+    url: "{{ cyberark_url }}/PasswordVault/api/Recordings"
+    method: GET
+    headers:
+      Authorization: "{{ cyberark_auth_header }}"
+    return_content: true
+  register: recordings
+
+- name: Assert a session recording exists for the expected user
+  ansible.builtin.assert:
+    that:
+      - recordings.status == 200
+      - recordings.json.Recordings | length > 0
+      - recordings.json.Recordings[0].User == expected_psm_user

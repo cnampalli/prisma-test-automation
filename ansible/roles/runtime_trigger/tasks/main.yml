@@ -1,0 +1,27 @@
+---
+# Stimuli for runtime-defense scenarios 7, 8, 9, 10, 15.
+# Fired from an AAP Execution Node against a Defender-protected RHEL 8 VM.
+- name: Ensure a transient test container is running
+  containers.podman.podman_container:
+    name: "prisma-test-{{ test_run_id }}"
+    image: "{{ test_image | default('registry.internal/golden-clean:1.0') }}"
+    state: started
+    command: "sleep 3600"
+
+- name: Run the requested runtime stimulus
+  ansible.builtin.command:
+    cmd: "{{ stimulus_cmd }}"
+  register: stimulus_result
+  changed_when: false
+  failed_when: false
+
+- name: Return stimulus metadata to the test harness
+  ansible.builtin.set_fact:
+    stimulus: >-
+      {{
+        {
+          'command': stimulus_cmd,
+          'rc': stimulus_result.rc,
+          'run_id': test_run_id,
+        }
+      }}

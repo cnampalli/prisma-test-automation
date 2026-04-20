@@ -1,0 +1,13 @@
+---
+# Scenarios 30, 38, 44.  Validates cosign signatures on an Execution Node.
+- name: Verify signed image
+  ansible.builtin.command:
+    cmd: "cosign verify --key {{ cosign_pub_key }} {{ image_ref }}"
+  register: cosign_ok
+  changed_when: false
+
+- name: Attempt podman pull against a signature policy file
+  ansible.builtin.command:
+    cmd: "podman pull --signature-policy {{ policy_file }} {{ image_ref }}"
+  register: pull_result
+  changed_when: false
