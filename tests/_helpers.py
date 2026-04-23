@@ -6,10 +6,30 @@ harness-specific and must not leak into the production exemption tool.
 from __future__ import annotations
 
 import os
+import re
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
+
+_CREDENTIAL_PATTERNS = re.compile(
+    r"("
+    r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"  # JWT tokens
+    r"|(?:password|passwd|secret|token|api_key|apikey)[\s]*[=:]\s*\S+"  # key=value creds
+    r"|Authorization:\s*Bearer\s+\S+"  # Bearer headers
+    r"|VAULT_SECRET_ID=\S+"
+    r"|PRISMA_PASSWORD=\S+"
+    r"|JIRA_TOKEN=\S+"
+    r"|VENAFI_APPROLE_SECRET=\S+"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def scrub_credentials(text: str) -> str:
+    """Replace credential patterns with [REDACTED] to prevent leakage in
+    evidence files, JIRA descriptions, and log output."""
+    return _CREDENTIAL_PATTERNS.sub("[REDACTED]", text)
 
 
 def scoped_name(prefix: str, run_id: str, worker_id: str) -> str:

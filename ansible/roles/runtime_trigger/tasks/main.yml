@@ -8,6 +8,14 @@
     state: started
     command: "sleep 3600"
 
+- name: Validate stimulus command against allowlist
+  ansible.builtin.assert:
+    that:
+      - stimulus_cmd is match('^(nmap|curl|wget|touch|cat|echo|ls|podman exec|sh -c)\\b')
+    fail_msg: >-
+      stimulus_cmd '{{ stimulus_cmd }}' is not in the allowed command list.
+      Only nmap, curl, wget, touch, cat, echo, ls, podman exec, and sh -c are permitted.
+
 - name: Run the requested runtime stimulus
   ansible.builtin.command:
     cmd: "{{ stimulus_cmd }}"

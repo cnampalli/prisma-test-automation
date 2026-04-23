@@ -23,6 +23,7 @@
       Authorization: "{{ cyberark_auth_header }}"
     return_content: true
   register: recordings
+  no_log: true
 
 - name: Assert a session recording exists for the expected user
   ansible.builtin.assert:
