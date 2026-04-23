@@ -49,7 +49,7 @@ class PrismaAuthenticator:
     def authenticate(self) -> str:
         _log.info(
             "Authenticating with Prisma (url=%s user=%s api=%s)",
-            self._settings.prisma_url, self._username, self._settings.api_version,
+            self._settings.prisma_url, self._username[:3] + "***", self._settings.api_version,
         )
         path = self._settings.api_path("authenticate")
 
@@ -75,7 +75,7 @@ class PrismaAuthenticator:
             raise AuthenticationError(
                 "Prisma auth response missing 'token' field",
                 status_code=None,
-                response_body=str(response)[:200],
+                response_body="<redacted — missing token field>",
             )
 
         self._token = token

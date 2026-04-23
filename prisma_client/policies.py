@@ -33,11 +33,9 @@ class PolicyClient:
         path = self._settings.api_path("policies/vulnerability/ci/images")
         try:
             raw = self._http.request("GET", path)
-        except ApiError as exc:
-            raise ApiError(
-                f"Failed to GET CI image vuln policy: {exc.message}",
-                status_code=exc.status_code, response_body=exc.response_body,
-            ) from exc
+        except ApiError:
+            _log.debug("Failed to GET CI image vuln policy", exc_info=True)
+            raise
         snap = PolicySnapshot.from_dict(raw)
         _log.info("Retrieved CI vuln policy (rules=%d type=%s)", len(snap.rules), snap.policy_type)
         return snap
@@ -54,8 +52,6 @@ class PolicyClient:
         _log.info("PUT CI vuln policy (rules=%d path=%s)", rule_count, path)
         try:
             self._http.request("PUT", path, body=payload)
-        except ApiError as exc:
-            raise ApiError(
-                f"Failed to PUT CI image vuln policy: {exc.message}",
-                status_code=exc.status_code, response_body=exc.response_body,
-            ) from exc
+        except ApiError:
+            _log.debug("Failed to PUT CI image vuln policy", exc_info=True)
+            raise

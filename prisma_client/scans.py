@@ -46,14 +46,4 @@ class ScansClient:
         return self._raw("GET", self._s.api_path("images/download"), params=params)
 
     def _raw(self, method: str, path: str, params: dict[str, Any] | None = None) -> bytes:
-        # Use the session on HttpClient directly — we want bytes, not JSON.
-        # ``HttpClient._session`` is private but documented contractually here
-        # as the thread-safe transport.
-        url = f"{self._http._base_url}{path}"
-        resp = self._http._session.request(
-            method, url, params=params,
-            headers={"Authorization": f"Bearer {self._http._token}"} if self._http._token else {},
-            timeout=self._http._timeout,
-        )
-        resp.raise_for_status()
-        return resp.content
+        return self._http.request_raw(method, path, params=params)

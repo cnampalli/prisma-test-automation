@@ -18,22 +18,28 @@ Usage::
 """
 from __future__ import annotations
 
+import logging
 import os
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
 from filelock import FileLock
 
-DEFAULT_LOCK_DIR = os.environ.get(
-    "PRISMA_LOCK_DIR",
-    os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
-)
+_log = logging.getLogger(__name__)
+
+
+def _default_lock_dir() -> str:
+    return os.environ.get(
+        "PRISMA_LOCK_DIR",
+        os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
+    )
 
 
 def _lock_path(name: str) -> Path:
     safe = name.replace("/", "_").replace(" ", "_")
-    return Path(DEFAULT_LOCK_DIR) / f"prisma-{safe}.lock"
+    return Path(_default_lock_dir()) / f"prisma-{safe}.lock"
 
 
 @contextmanager
@@ -50,5 +56,9 @@ def policy_lock(scope: str, timeout: float = 120.0) -> Iterator[None]:
     path = _lock_path(scope)
     path.parent.mkdir(parents=True, exist_ok=True)
     lock = FileLock(str(path), timeout=timeout)
+    t0 = time.monotonic()
     with lock:
+        elapsed = time.monotonic() - t0
+        if elapsed > 10.0:
+            _log.warning("Lock '%s' acquisition took %.1fs — possible contention", scope, elapsed)
         yield

@@ -11,12 +11,13 @@ implementation and its own ``urllib``-based module will be retired.
 from __future__ import annotations
 
 import logging
+import os
 import time
 from typing import Any
 
 import requests
 
-from .exceptions import ApiError, AuthenticationError
+from .exceptions import ApiError, AuthenticationError, ConfigError
 
 _log = logging.getLogger(__name__)
 _RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
@@ -41,6 +42,8 @@ class HttpClient:
         self._timeout = timeout
         self._max_retries = max_retries
         self._base_delay = base_delay_seconds
+        if isinstance(verify, str) and not os.path.isfile(verify):
+            raise ConfigError(f"CA bundle path does not exist: {verify}")
         self._session = requests.Session()
         self._session.verify = verify
         self._token: str | None = None
@@ -91,13 +94,40 @@ class HttpClient:
                         f"Network error after {attempt + 1} attempt(s): {exc}"
                     ) from exc
 
-            delay = self._base_delay * (2 ** attempt)
+            delay = min(self._base_delay * (2 ** attempt), 60.0)
             _log.warning(
                 "transient failure on %s %s -> retrying in %.1fs (attempt %d/%d): %s",
                 method, url, delay, attempt + 1, self._max_retries, last_exc,
             )
             time.sleep(delay)
             attempt += 1
+
+    def request_raw(
+        self,
+        method: str,
+        path: str,
+        params: dict[str, Any] | None = None,
+    ) -> bytes:
+        """Like ``request()`` but returns raw bytes instead of parsed JSON.
+
+        Used for CSV download endpoints where ``resp.json()`` would fail.
+        """
+        url = path if path.startswith("http") else f"{self._base_url}{path}"
+        headers = self._build_headers(None)
+        resp = self._session.request(
+            method=method.upper(),
+            url=url,
+            headers=headers,
+            timeout=self._timeout,
+            params=params,
+        )
+        if resp.status_code >= 400:
+            raise ApiError(
+                f"HTTP {resp.status_code} from {method.upper()} {url}",
+                status_code=resp.status_code,
+                response_body=resp.text,
+            )
+        return resp.content
 
     # ------------------------------------------------------------------
     # Internal
@@ -138,7 +168,13 @@ class HttpClient:
         if resp.status_code == 204 or not resp.content:
             return {}
 
-        return resp.json()
+        try:
+            return resp.json()
+        except requests.exceptions.JSONDecodeError as exc:
+            raise ApiError(
+                f"Non-JSON response from {method.upper()} {url}: {resp.text[:200]}",
+                status_code=resp.status_code,
+            ) from exc
 
     def _build_headers(self, extra: dict[str, str] | None) -> dict[str, str]:
         headers: dict[str, str] = {"Accept": "application/json"}

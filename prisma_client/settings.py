@@ -38,7 +38,12 @@ class ClientSettings:
 
 @lru_cache(maxsize=1)
 def get_settings() -> ClientSettings:
-    """Resolve ``ClientSettings`` from environment variables (cached)."""
+    """Resolve ``ClientSettings`` from environment variables (cached).
+
+    The result is cached after the first call. Tests that patch env vars
+    must call ``reset_settings_cache()`` before calling this function
+    again, or they will receive stale values.
+    """
     return ClientSettings(
         api_version=os.environ.get("PRISMA_API_VERSION", DEFAULT_API_VERSION).strip() or DEFAULT_API_VERSION,
         prisma_url=os.environ.get("PRISMA_URL", "").rstrip("/"),
