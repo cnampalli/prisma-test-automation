@@ -24,7 +24,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from pytest_bdd import parsers
+from pytest_bdd import given, parsers
+
+from tests._helpers import record
 
 # pytest-bdd looks here when @scenarios("foo.feature") or @scenario(..., ...)
 # resolves its first arg as a filename.
@@ -47,6 +49,8 @@ def pytest_bdd_apply_tag(tag: str, function: Any) -> bool | None:
         "requires_venafi",
         "requires_cyberark",
         "requires_registry",
+        "requires_aap",
+        "requires_external_setup",
         "slow",
         "smoke",
         "deferred",
@@ -97,3 +101,13 @@ def _prisma_live() -> bool:
 @pytest.fixture()
 def prisma_live() -> bool:
     return _prisma_live()
+
+
+# --------------------------------------------------------------------------
+# Shared Background step — used by all feature files.
+# --------------------------------------------------------------------------
+
+@given("Prisma Cloud Compute is reachable and I am authenticated")
+def _auth(prisma_client: Any, defenders: Any, evidence: dict[str, Any]) -> None:
+    with record(evidence, "defenders.ping") as e:
+        e["response"] = defenders.ping()

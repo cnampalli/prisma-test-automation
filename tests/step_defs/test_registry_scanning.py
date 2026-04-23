@@ -15,20 +15,8 @@ import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from prisma_client.locks import policy_lock
-from tests._helpers import record
 
 scenarios("../../features/registry_scanning.feature")
-
-
-# --------------------------------------------------------------------------
-# Background (already declared in ci_scanning step defs — pytest-bdd scopes
-# step defs per feature file, so we redeclare here).
-# --------------------------------------------------------------------------
-
-@given("Prisma Cloud Compute is reachable and I am authenticated")
-def _auth(prisma_client: Any, defenders: Any, evidence: dict[str, Any]) -> None:
-    with record(evidence, "defenders.ping") as e:
-        e["response"] = defenders.ping()
 
 
 # --------------------------------------------------------------------------
@@ -109,8 +97,10 @@ def _then_fresh_scan_time(scenario_ctx: dict[str, Any], registry: Any) -> None:
 @given("a registry scan has completed within the last 24 hours")
 def _given_recent_registry_scan(scenario_ctx: dict[str, Any], registry: Any) -> None:
     images = registry.list_images(limit=100)
-    if not images:
-        pytest.skip("No registry images available")
+    assert images, (
+        "No registry images available — registry scanning may be broken or "
+        "no scan has been triggered. This scenario requires a completed scan."
+    )
     scenario_ctx["registry_images"] = images
 
 

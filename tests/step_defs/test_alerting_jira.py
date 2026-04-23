@@ -29,12 +29,6 @@ from tests._helpers import jira_configured, record, scoped_name
 scenarios("../../features/alerting_jira.feature")
 
 
-@given("Prisma Cloud Compute is reachable and I am authenticated")
-def _auth(prisma_client: Any, defenders: Any, evidence: dict[str, Any]) -> None:
-    with record(evidence, "defenders.ping") as e:
-        e["response"] = defenders.ping()
-
-
 # --------------------------------------------------------------------------
 # Alert-profile lifecycle shared across 13, 15, 18.
 # --------------------------------------------------------------------------
@@ -195,13 +189,15 @@ def _then_audits_have_cve(scenario_ctx: dict[str, Any]) -> None:
     audits = scenario_ctx["runtime_audits"]
     if not audits:
         pytest.skip("No runtime audits — lab may be idle")
-    has_cve = any(
-        "CVE" in (a.get("message", "") or "")
-        or a.get("cve")
-        or any("CVE" in str(v) for v in a.values() if isinstance(v, str))
+    import re
+    cve_pattern = re.compile(r"CVE-\d{4}-\d{4,}")
+    has_valid_cve = any(
+        cve_pattern.search(a.get("message", "") or "")
+        or cve_pattern.search(a.get("cve", "") or "")
+        or any(cve_pattern.search(str(v)) for v in a.values() if isinstance(v, str))
         for a in audits
     )
-    assert has_cve, "No audit referenced a CVE id"
+    assert has_valid_cve, "No audit referenced a valid CVE id (expected CVE-YYYY-NNNNN format)"
 
 
 @then("the CSV download is non-empty")

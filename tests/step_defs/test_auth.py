@@ -33,16 +33,6 @@ from tests._helpers import record
 scenarios("../../features/auth.feature")
 
 
-# --------------------------------------------------------------------------
-# Shared
-# --------------------------------------------------------------------------
-
-@given("Prisma Cloud Compute is reachable and I am authenticated")
-def _auth(prisma_client: Any, defenders: Any, evidence: dict[str, Any]) -> None:
-    with record(evidence, "defenders.ping") as e:
-        e["response"] = defenders.ping()
-
-
 def _require_env(name: str) -> str:
     val = os.environ.get(name, "").strip()
     if not val:

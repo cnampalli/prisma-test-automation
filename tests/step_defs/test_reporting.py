@@ -15,15 +15,7 @@ from xml.etree import ElementTree as ET
 import pytest
 from pytest_bdd import given, scenarios, then, when
 
-from tests._helpers import record
-
 scenarios("../../features/reporting.feature")
-
-
-@given("Prisma Cloud Compute is reachable and I am authenticated")
-def _auth(prisma_client: Any, defenders: Any, evidence: dict[str, Any]) -> None:
-    with record(evidence, "defenders.ping") as e:
-        e["response"] = defenders.ping()
 
 
 # --------------------------------------------------------------------------
@@ -99,6 +91,12 @@ def _then_csv_parses(scenario_ctx: dict[str, Any]) -> None:
 def _then_csv_has_row(scenario_ctx: dict[str, Any]) -> None:
     rows = scenario_ctx["csv_rows"]
     assert rows and len(rows[0]) > 0, "CSV has no rows or an empty header"
+    assert len(rows) >= 2, f"CSV has header but no data rows (total rows: {len(rows)})"
+    header = [c.strip().lower() for c in rows[0]]
+    for expected in ("cve id", "severity", "image"):
+        assert any(expected in h for h in header), (
+            f"Expected CSV column containing '{expected}' in header: {rows[0]}"
+        )
 
 
 # --------------------------------------------------------------------------

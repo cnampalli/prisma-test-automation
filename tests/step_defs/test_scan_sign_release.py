@@ -27,12 +27,6 @@ from tests._helpers import record
 scenarios("../../features/scan_sign_release.feature")
 
 
-@given("Prisma Cloud Compute is reachable and I am authenticated")
-def _auth(prisma_client: Any, defenders: Any, evidence: dict[str, Any]) -> None:
-    with record(evidence, "defenders.ping") as e:
-        e["response"] = defenders.ping()
-
-
 def _require_binary(name: str) -> str:
     path = shutil.which(name)
     if not path:
@@ -207,9 +201,16 @@ def _given_aap_full_flow(scenario_ctx: dict[str, Any]) -> None:
 
 
 @then("the signed image was deployed to a Defender-protected host")
-def _then_deployed(scans: Any) -> None:
-    deployed = scans.list_images(limit=25)
+def _then_deployed(scenario_ctx: dict[str, Any], scans: Any) -> None:
+    expected = scenario_ctx.get("image", "")
+    deployed = scans.list_images(limit=100)
     assert deployed, "No deployed images visible"
+    if expected:
+        matched = [
+            d for d in deployed
+            if expected in (d.get("instances", [{}])[0].get("image", ""))
+        ]
+        assert matched, f"Expected image '{expected}' not found in deployed images"
 
 
 @then("runtime audits include a record for the image")
@@ -306,9 +307,13 @@ def _when_signed_start(scenario_ctx: dict[str, Any]) -> None:
 
 @then("an admission-deny audit exists for the unsigned image")
 def _then_admission_deny(trust: Any) -> None:
+    tampered = os.environ.get("SCAN_SIGN_TAMPERED_IMAGE", "")
     audits = trust.admission_audits(limit=20)
     denies = [a for a in audits if a.get("effect") in ("deny", "block")]
     assert denies, "No admission-deny audit found"
+    if tampered:
+        matched = [a for a in denies if tampered in (a.get("imageName") or "")]
+        assert matched, f"Admission-deny exists but not for unsigned image '{tampered}'"
 
 
 @then("no admission-deny audit exists for the signed image")

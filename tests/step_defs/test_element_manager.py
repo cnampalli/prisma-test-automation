@@ -13,15 +13,7 @@ from typing import Any
 import pytest
 from pytest_bdd import given, scenarios, then, when
 
-from tests._helpers import record
-
 scenarios("../../features/element_manager.feature")
-
-
-@given("Prisma Cloud Compute is reachable and I am authenticated")
-def _auth(prisma_client: Any, defenders: Any, evidence: dict[str, Any]) -> None:
-    with record(evidence, "defenders.ping") as e:
-        e["response"] = defenders.ping()
 
 
 # --------------------------------------------------------------------------

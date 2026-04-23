@@ -38,12 +38,8 @@ scenarios("../../features/ci_scanning.feature")
 # Background step — all scenarios start here.
 # --------------------------------------------------------------------------
 
-@given("Prisma Cloud Compute is reachable and I am authenticated")
-def _auth(prisma_client: Any, defenders: Any, evidence: dict[str, Any]) -> None:
-    # prisma_client fixture already raised if unreachable; touch ping to
-    # double-confirm and capture baseline for evidence.
-    with record(evidence, "defenders.ping") as e:
-        e["response"] = defenders.ping()
+# Background step "Prisma Cloud Compute is reachable and I am authenticated"
+# is defined in tests/step_defs/conftest.py (shared across all features).
 
 
 # --------------------------------------------------------------------------
@@ -102,6 +98,10 @@ def _then_defender_connected(defenders: Any, evidence: dict[str, Any]) -> None:
         e["response_count"] = len(entries)
     connected = [d for d in entries if d.get("connected")]
     assert connected, "No connected Defenders reported"
+    expected_host = os.environ.get("EXPECTED_DEFENDER_HOST")
+    if expected_host:
+        matched = [d for d in connected if expected_host in d.get("hostname", "")]
+        assert matched, f"No connected Defender matches expected host '{expected_host}'"
 
 
 # --------------------------------------------------------------------------
@@ -132,12 +132,11 @@ def _then_vulns_array(scenario_ctx: dict[str, Any]) -> None:
 def _then_compliance_array(scenario_ctx: dict[str, Any]) -> None:
     scan = scenario_ctx["scan_under_test"]
     issues = scan.get("complianceIssues") or scan.get("compliance") or []
-    if not issues:
-        pytest.skip(
-            "Scan has no compliance issues — either the fixture image has none "
-            "or the Prisma policy suppresses them; cannot differentiate."
-        )
-    assert isinstance(issues, list)
+    assert isinstance(issues, list) and issues, (
+        "Expected non-empty complianceIssues array — fixture image must have "
+        "compliance violations (e.g. missing USER directive). If the image is "
+        "clean, update the fixture image or adjust the Prisma compliance policy."
+    )
 
 
 # --------------------------------------------------------------------------
@@ -321,7 +320,9 @@ def _then_jwt(scenario_ctx: dict[str, Any]) -> None:
 @then("a subsequent GET on /scans succeeds with HTTP 200")
 def _then_scans_ok(scans: Any) -> None:
     result = scans.list_ci_scans(limit=1)
-    assert isinstance(result, list)
+    assert isinstance(result, list) and len(result) > 0, (
+        "GET /scans returned an empty list — expected at least one scan record"
+    )
 
 
 # --------------------------------------------------------------------------

@@ -28,12 +28,6 @@ from tests._helpers import record, scoped_name
 scenarios("../../features/runtime_security.feature")
 
 
-@given("Prisma Cloud Compute is reachable and I am authenticated")
-def _auth(prisma_client: Any, defenders: Any, evidence: dict[str, Any]) -> None:
-    with record(evidence, "defenders.ping") as e:
-        e["response"] = defenders.ping()
-
-
 # --------------------------------------------------------------------------
 # Policy rollback fixture, shared across 7/8/9/10.
 # --------------------------------------------------------------------------
