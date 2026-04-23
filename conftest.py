@@ -97,6 +97,14 @@ def _require_env(name: str) -> str:
     return val
 
 
+def _require_https_url(name: str) -> str:
+    """Read an env var and validate it uses HTTPS to prevent credential leakage."""
+    url = _require_env(name)
+    if not url.lower().startswith("https://"):
+        pytest.fail(f"{name} must use HTTPS (got {url[:20]}...)")
+    return url
+
+
 @pytest.fixture(scope="session")
 def prisma_settings() -> ClientSettings:
     """Resolve settings once per session — concrete values exposed to tests."""
@@ -248,11 +256,13 @@ def _maybe_open_jira(item: pytest.Item, report: Any, evidence_path: Any) -> str 
     scenario_tag = _extract_scenario_tag(item) or "(no scenario tag)"
 
     try:
+        from tests._helpers import scrub_credentials
+
         jira = JIRA(
             server=os.environ["JIRA_URL"],
             basic_auth=(os.environ["JIRA_USER"], os.environ["JIRA_TOKEN"]),
         )
-        traceback = str(getattr(report, "longrepr", ""))[:8000]
+        traceback = scrub_credentials(str(getattr(report, "longrepr", ""))[:8000])
         summary = f"[twistlock-test-automation] {scenario_tag} failed: {item.nodeid}"
         description = (
             f"Scenario: {scenario_tag}\n"
@@ -294,19 +304,22 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo) -> Any:
         return
 
     import json
+    from tests._helpers import scrub_credentials
+
     fixture = item.funcargs.get("evidence") if hasattr(item, "funcargs") else None
     payload: dict[str, Any] = {
         "nodeid": item.nodeid,
         "scenario_tag": _extract_scenario_tag(item),
-        "traceback": str(getattr(report, "longrepr", ""))[:4000],
+        "traceback": scrub_credentials(str(getattr(report, "longrepr", ""))[:4000]),
     }
     if fixture:
         payload["evidence"] = fixture
 
     run_dir = _evidence_dir()
     evidence_path = run_dir / f"{item.nodeid.replace('/', '_').replace('::', '__')}.json"
+    scrubbed = scrub_credentials(json.dumps(payload, indent=2, default=str))
     with evidence_path.open("w") as f:
-        json.dump(payload, f, indent=2, default=str)
+        f.write(scrubbed)
 
     issue_key = _maybe_open_jira(item, report, evidence_path)
     if issue_key and _SESSION_OUTCOMES:
@@ -367,6 +380,8 @@ def jenkins_client() -> Any:
     token = os.environ.get("JENKINS_TOKEN", "").strip()
     if not (url and user and token):
         pytest.skip("Jenkins env vars not populated")
+    if not url.lower().startswith("https://"):
+        pytest.fail("JENKINS_URL must use HTTPS to protect credentials")
     import jenkins  # type: ignore
     return jenkins.Jenkins(url, username=user, password=token, timeout=30)
 
@@ -384,9 +399,12 @@ def jira_client() -> Any:
     from tests._helpers import jira_configured
     if not jira_configured():
         return None
+    jira_url = os.environ["JIRA_URL"]
+    if not jira_url.lower().startswith("https://"):
+        pytest.fail("JIRA_URL must use HTTPS to protect credentials")
     from jira import JIRA  # type: ignore
     return JIRA(
-        server=os.environ["JIRA_URL"],
+        server=jira_url,
         basic_auth=(os.environ["JIRA_USER"], os.environ["JIRA_TOKEN"]),
     )
 
@@ -401,6 +419,8 @@ def venafi_config() -> dict[str, str]:
     }
     if not all(required.values()):
         pytest.skip("Venafi env vars not populated")
+    if not required["url"].lower().startswith("https://"):
+        pytest.fail("VENAFI_URL must use HTTPS to protect credentials")
     return required
 
 
@@ -413,6 +433,8 @@ def cyberark_config() -> dict[str, str]:
     }
     if not all(required.values()):
         pytest.skip("CyberArk env vars not populated")
+    if not required["url"].lower().startswith("https://"):
+        pytest.fail("CYBERARK_URL must use HTTPS to protect credentials")
     return required
 
 

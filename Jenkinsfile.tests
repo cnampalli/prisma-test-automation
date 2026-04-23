@@ -9,7 +9,7 @@ pipeline {
     options {
         timestamps()
         timeout(time: 90, unit: 'MINUTES')
-        buildDiscarder(logRotator(numToKeepStr: '30'))
+        buildDiscarder(logRotator(numToKeepStr: '30', artifactNumToKeepStr: '15'))
         ansiColor('xterm')
         // Prisma policies are shared state — only one build touches them at a
         // time.  Combined with the in-process filelock, this prevents both
@@ -32,6 +32,11 @@ pipeline {
             name: 'XDIST_WORKERS',
             defaultValue: 'auto',
             description: 'Passed as pytest -n VALUE.',
+        )
+        string(
+            name: 'NOTIFICATION_EMAIL',
+            defaultValue: '',
+            description: 'Failure notification recipients (comma-separated).',
         )
     }
 
@@ -74,11 +79,14 @@ pipeline {
             }
         }
 
-        stage('Lint & Typecheck') {
+        stage('Lint, Typecheck & Security') {
             parallel {
-                stage('ruff')  { steps { sh '. .venv/bin/activate && ruff check .' } }
-                stage('mypy')  { steps { sh '. .venv/bin/activate && mypy prisma_client' } }
-                stage('unit')  { steps { sh '. .venv/bin/activate && pytest tests/unit -n auto --no-cov' } }
+                stage('ruff')           { steps { sh '. .venv/bin/activate && ruff check .' } }
+                stage('mypy')           { steps { sh '. .venv/bin/activate && mypy prisma_client' } }
+                stage('unit')           { steps { sh '. .venv/bin/activate && pytest tests/unit -n auto --cov=prisma_client --cov-report=xml --cov-fail-under=80' } }
+                stage('bandit')         { steps { sh '. .venv/bin/activate && bandit -r prisma_client tests -ll -ii -f json -o reports/bandit.json || true' } }
+                stage('pip-audit')      { steps { sh '. .venv/bin/activate && pip-audit --strict' } }
+                stage('detect-secrets') { steps { sh '. .venv/bin/activate && detect-secrets scan --all-files --exclude-files \'\\.venv/\' | python3 -c "import json,sys; d=json.load(sys.stdin); sys.exit(1 if d.get(\\"results\\") else 0)"' } }
             }
         }
 
@@ -115,7 +123,7 @@ pipeline {
         }
         failure {
             mail(
-                to:      'security-automation@example.com',
+                to:      params.NOTIFICATION_EMAIL ?: 'security-automation@yourorg.com',
                 subject: "[FAILED] Prisma test harness — Build #${env.BUILD_NUMBER}",
                 body:    "See ${env.BUILD_URL}"
             )

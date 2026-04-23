@@ -21,7 +21,9 @@ allure-report/
 
 # Editor
 .vscode/
+.vscode/settings.json
 .idea/
+.idea/runConfigurations/
 *.swp
 
 # OS
@@ -36,5 +38,5 @@ Thumbs.db
 secrets.yml
 vault_password_file
 
-# Local venv + generated on first run
-.venv/
+# Docker credentials
+.docker/config.json
